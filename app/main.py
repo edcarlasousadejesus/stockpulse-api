@@ -147,4 +147,4 @@ def resumo(ctx: Ctx = Depends(so_gestao), conn=Depends(get_conn)):
         "cmv_medio_pct": (sum(f["cmv_pct"] for f in fs) / len(fs)).quantize(Decimal("0.1")),
         "pior_dia": {"data": pior["data"], "cmv_pct": pior["cmv_pct"]},
         "perdas_total": sum(f["perdas"] for f in fs),
-    })Select-String -Path app\main.py -Pattern nuvem
+    })
