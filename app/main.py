@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import auth, calc, chatbot, complemento, config, contas, ia, operacao, pedidos, publico, whatsapp
+from . import auth, calc, chatbot, complemento, config, contas, ia, nuvem, operacao, pedidos, publico, whatsapp
 from .core import Ctx, auditar, contexto, get_conn, log, pool, resp, so_gestao
 
 
@@ -19,7 +19,7 @@ app = FastAPI(title="StockPulse API", version="0.5.0", docs_url=None if PRODUCAO
 ORIGENS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 if ORIGENS:  # endereços do seu site que podem chamar a API pelo navegador
     app.add_middleware(CORSMiddleware, allow_origins=ORIGENS, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
-for r in (contas.router, operacao.router, pedidos.router, config.router, publico.router, chatbot.router, whatsapp.router, ia.router, complemento.router):
+for r in (contas.router, operacao.router, pedidos.router, config.router, publico.router, chatbot.router, nuvem.router, whatsapp.router, ia.router, complemento.router):
     app.include_router(r)
 
 
@@ -147,4 +147,4 @@ def resumo(ctx: Ctx = Depends(so_gestao), conn=Depends(get_conn)):
         "cmv_medio_pct": (sum(f["cmv_pct"] for f in fs) / len(fs)).quantize(Decimal("0.1")),
         "pior_dia": {"data": pior["data"], "cmv_pct": pior["cmv_pct"]},
         "perdas_total": sum(f["perdas"] for f in fs),
-    })
+    })Select-String -Path app\main.py -Pattern nuvem
