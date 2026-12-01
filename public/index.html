@@ -797,17 +797,24 @@ V.agentes=()=>{const hj=S.vendas.filter(v=>v.iso===today()),fat=sum(hj,'fat'),cu
  '<p class="muted" style="margin-top:6px">Agentes que respondem sozinhos no WhatsApp precisam do servidor e da API do WhatsApp; aqui as sugestões são calculadas no aparelho.</p>'};
 
 /* ===== Conversa com o agente (motor local sobre os dados da loja) ===== */
-let AGCHAT=[],AGBUSY=false;
+let AGT={},AGCUR='fred',AGBUSY=false;
+const AGS=[
+ {k:'fred',n:'Fred',r:'Gerente Estratégico',d:'Resumo do dia, CMV e vendas',cor:'#ef4444',chips:['Como está o CMV hoje?','Como foram as vendas hoje?','O que precisa da minha atenção?']},
+ {k:'gabriel',n:'Gabriel',r:'Engenheiro de Cardápio',d:'Margem, preços e combos',cor:'#f59e0b',chips:['Quais itens estão com margem baixa?','Como está o cardápio?','Sugira um combo']},
+ {k:'rosi',n:'Rosi',r:'Gerente de Operações',d:'Estoque, compras e esgotados',cor:'#8b5cf6',chips:['O que preciso comprar?','O que está esgotado?']},
+ {k:'finn',n:'Finn',r:'Gerente Financeiro',d:'Perdas e custo',cor:'#22c55e',chips:['Quanto perdi em desperdício?','Como está o CMV hoje?']},
+ {k:'marta',n:'Marta',r:'Gestora de Clientes',d:'Quem sumiu e recuperação',cor:'#ec4899',chips:['Quem sumiu?']}];
+const agA=()=>AGS.find(a=>a.k===AGCUR)||AGS[0];
+const AG_CHAT_PATH='';/* quando o backend tiver a rota do chat (ex.: '/chatbot/...'), preencha aqui */
 const agN=t=>(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
 const agB=(t,fn)=>`<button type="button" class="btn xs" style="margin:6px 6px 0 0" onclick="${fn}">${t}</button>`;
-const agChips=['Como está o CMV hoje?','O que preciso comprar?','Quais itens estão com margem baixa?','Quem sumiu?','Sugira um combo','Como está o cardápio?'];
 function agNome(){return (S.ia_cfg&&S.ia_cfg.nome)||'Atendente StockPulse'}
 function agAplicar(k,v){const f=S.fichas[k];if(!f)return;f.preco=v;if(f.promo&&f.promo>v)f.promo=0;save();log('Ajustou o preço de '+f.n+' para '+brl(v));agPush('a','Pronto: <b>'+esc(f.n)+'</b> agora custa <b>'+brl(v)+'</b>, CMV de '+p1(fcost(f)/v*100)+'.')}
 function agCombo(a,b,pr){const A1=S.fichas.find(f=>f.n===a),B1=S.fichas.find(f=>f.n===b);if(!A1||!B1)return;const n='Combo '+a+' + '+b;if(S.fichas.some(f=>f.n===n)){agPush('a','Esse combo já existe no cardápio.');return}
  S.fichas.push({n,categoria:'Combos',preco:pr,extra:0,itens:[],combo:[{n:a,q:1},{n:b,q:1}],desc:'Inclui: 1× '+a+', 1× '+b,ativo:true,adicionais:[]});save();log('Criou o combo '+n);agPush('a','Criei o <b>'+esc(n)+'</b> por <b>'+brl(pr)+'</b>. Ele já baixa o estoque dos dois itens e entra no CMV diário.')}
-function agResp(q){const t=agN(q),hj=S.vendas.filter(v=>v.iso===today()),fat=sum(hj,'fat'),cus=sum(hj,'cus');
+function agResp(q,ag){ag=ag||agA();const t=agN(q),hj=S.vendas.filter(v=>v.iso===today()),fat=sum(hj,'fat'),cus=sum(hj,'cus');
  const has=r=>r.test(t),nm=agNome();
- if(has(/^(oi|ola|e ai|bom dia|boa tarde|boa noite|ajuda|help|menu)\b/))return `Oi! Eu sou o <b>${esc(nm)}</b>. Posso falar de CMV, compras, margem, cardápio, clientes e combos usando os dados da sua loja. É só perguntar.`;
+ if(has(/^(oi|ola|e ai|bom dia|boa tarde|boa noite|ajuda|help|menu)\b/))return `Oi! Eu sou o <b>${esc(ag.n)}</b>, ${esc(ag.r)}. ${esc(ag.d)}. Pergunte do seu jeito ou use as sugestões abaixo.`;
  if(has(/combo|kit/)){const C=classes(),pool=C.rows.filter(r=>!r.f.combo),es=pool.filter(r=>r.cls==='Estrela').sort((a,b)=>b.q-a.q)[0],qb=pool.filter(r=>r.cls==='Quebra-cabeça').sort((a,b)=>b.m-a.m)[0],a=es||pool.sort((x,y)=>y.q-x.q)[0],b=qb||pool.filter(r=>r!==a).sort((x,y)=>y.m-x.m)[0];
   if(!a||!b)return 'Ainda não tenho vendas e itens suficientes para sugerir um combo. Lance vendas e defina preços.';
   const av=a.f.preco+b.f.preco,c=a.c+b.c,min=Math.ceil(c/(META/100)*10)/10,pr=Math.max(min,Math.ceil(av*.9*10)/10);if(pr>=av)return `Juntar <b>${esc(a.f.n)}</b> e <b>${esc(b.f.n)}</b> não deixa espaço para desconto sem estourar a meta de CMV (preço mínimo ${brl(min)}, avulso ${brl(av)}).`;
@@ -825,15 +832,21 @@ function agResp(q){const t=agN(q),hj=S.vendas.filter(v=>v.iso===today()),fat=sum
  if(has(/client|sumi|recuper|voltar|inativ/)){const R=agRecup();return R.length?`${R.length} cliente(s) estão há ${agCfg().dias}+ dias sem pedir. Os melhores:<br>`+R.slice(0,4).map(e=>{const u=waUrl(e.t,agMsgRecup(e));return `<b>${esc(e.nome||e.t)}</b> · ${brl(e.tot)} em ${e.n} pedido(s) · há ${e.d} dias ${u?`<a class="btn xs" target="_blank" rel="noopener" href="${u}">Chamar</a>`:''}`}).join('<br>'):'Ninguém passou do prazo sem pedir, ou ainda não há pedidos com telefone.'}
  if(has(/perd|desperd|descart/)){const p=S.perdas.filter(x=>x.iso===today()),tot=S.perdas.reduce((s,x)=>s+x.val,0);return `Perdas hoje: <b>${brl(sum(p,'val'))}</b>. Acumulado: <b>${brl(tot)}</b> em ${S.perdas.length} registro(s).`}
  return 'Não entendi essa. Eu respondo sobre CMV, vendas, compras/estoque, itens esgotados, margem e preço, cardápio, clientes que sumiram, perdas e combos. Tente uma das sugestões abaixo.'}
-function agPush(r,h){AGCHAT.push({r,h});agRender()}
-function agRender(){const m=$('agm');if(!m)return;m.innerHTML=AGCHAT.map(x=>x.r==='u'?`<div style="display:flex;justify-content:flex-end"><div style="max-width:82%;background:var(--phos);color:#04210a;padding:8px 12px;border-radius:14px 14px 4px 14px">${x.h}</div></div>`:`<div style="display:flex"><div style="max-width:88%;background:var(--carbon);border:1px solid var(--circuit);padding:8px 12px;border-radius:14px 14px 14px 4px;line-height:1.45">${x.h}</div></div>`).join('')+(AGBUSY?'<div style="display:flex"><div class="muted" style="background:var(--carbon);border:1px solid var(--circuit);padding:8px 12px;border-radius:14px">digitando…</div></div>':'');m.scrollTop=m.scrollHeight}
-function agSend(q){q=(q||'').trim();if(!q||AGBUSY)return;AGCHAT.push({r:'u',h:esc(q)});AGBUSY=true;agRender();setTimeout(()=>{let h;try{h=agResp(q)}catch(e){h='Tive um problema ao ler os dados. Tente de novo.'}AGBUSY=false;AGCHAT.push({r:'a',h});agRender()},450)}
+function agOwner(q){const t=agN(q),has=r=>r.test(t);if(has(/^(oi|ola|e ai|bom dia|boa tarde|boa noite|ajuda|help|menu)\b/))return AGCUR;if(has(/combo|kit/))return'gabriel';if(has(/cmv|meta|custo|dia/))return'fred';if(has(/vend|fatur|pedido|ticket/))return'fred';if(has(/esgot|acab|sem estoque|falt/))return'rosi';if(has(/compr|estoque|repor|reposi|lista/))return'rosi';if(has(/margem|lucr|preco|caro|barato|reajust|baixa/))return'gabriel';if(has(/cardapio|estrela|quebra|cavalo|engenharia|destac|cao/))return'gabriel';if(has(/client|sumi|recuper|voltar|inativ/))return'marta';if(has(/perd|desperd|descart/))return'finn';return AGCUR}
+function agPush(r,h,key){key=key||AGCUR;(AGT[key]=AGT[key]||[]).push({r,h});if(key===AGCUR)agRender()}
+function agRender(){const m=$('agm');if(!m)return;m.innerHTML=(AGT[AGCUR]||[]).map(x=>x.r==='u'?`<div style="display:flex;justify-content:flex-end"><div style="max-width:82%;background:var(--phos);color:#04210a;padding:8px 12px;border-radius:14px 14px 4px 14px">${x.h}</div></div>`:`<div style="display:flex"><div style="max-width:88%;background:var(--carbon);border:1px solid var(--circuit);padding:8px 12px;border-radius:14px 14px 14px 4px;line-height:1.45">${x.h}</div></div>`).join('')+(AGBUSY?'<div style="display:flex"><div class="muted" style="background:var(--carbon);border:1px solid var(--circuit);padding:8px 12px;border-radius:14px">digitando…</div></div>':'');m.scrollTop=m.scrollHeight}
+function agSend(q){q=(q||'').trim();if(!q||AGBUSY)return;const cur=AGCUR;agPush('u',esc(q),cur);AGBUSY=true;agRender();setTimeout(()=>{let h;try{const ow=agOwner(q),o=AGS.find(a=>a.k===ow)||agA();h=agResp(q,o);if(ow!==cur)h+=`<div class="muted" style="font-size:11px;margin-top:6px">✓ perguntei pra ${esc(o.n)} (${esc(o.r)})</div>`}catch(e){h='Tive um problema ao ler os dados. Tente de novo.'}AGBUSY=false;agPush('a',h,cur);agRender()},450)}
+function agSel(k){AGCUR=k;if(!(AGT[k]||[]).length)agPush('a',agResp('oi',agA()),k);else agRender();go2()}
+function go2(){const v=$('view');if(v){HUB_TAB.gestao_hub='agentes';v.innerHTML=V.gestao_hub();agRender()}}
 function agEnviar(e){e.preventDefault();const i=$('agin');const v=i.value;i.value='';agSend(v)}
-{const _g=V.agentes;V.agentes=()=>{const h=_g(),i=h.indexOf('<section class="cell"');if(!AGCHAT.length)AGCHAT.push({r:'a',h:agResp('oi')});
- return h.slice(0,i)+`<section class="cell" style="margin-bottom:14px"><div class="row"><div><h3>Converse com o ${esc(agNome())}</h3><p class="muted">Pergunte em linguagem natural. As respostas vêm dos seus dados de hoje.</p></div></div>
- <div id="agm" style="display:grid;gap:8px;max-height:340px;overflow-y:auto;padding:4px 2px;margin:8px 0"></div>
- <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${agChips.map(c=>`<button type="button" class="tag" style="cursor:pointer" onclick="agSend(this.textContent)">${c}</button>`).join('')}</div>
- <form onsubmit="agEnviar(event)" class="row" style="gap:8px"><div class="input" style="flex:1"><input id="agin" autocomplete="off" aria-label="Mensagem" placeholder="Ex.: o que devo comprar hoje?"></div><button class="btn accent" type="submit">Enviar</button></form></section>`+h.slice(i)}}
+{const _g=V.agentes;V.agentes=()=>{const h=_g(),i=h.indexOf('<section class="cell"');if(!(AGT[AGCUR]||[]).length)(AGT[AGCUR]=[]).push({r:'a',h:agResp('oi',agA())});const a=agA();
+ const av=(x,s)=>`<span style="flex:none;width:${s}px;height:${s}px;border-radius:50%;background:${x.cor};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:${Math.round(s*.45)}px">${x.n[0]}</span>`;
+ return h.slice(0,i)+`<section class="cell" style="margin-bottom:14px;padding:0;overflow:hidden"><div style="display:flex;flex-wrap:wrap">
+ <div style="flex:1 1 200px;max-width:260px;border-right:1px solid var(--circuit);padding:8px;display:flex;flex-direction:column;gap:4px">${AGS.map(x=>`<button type="button" onclick="agSel('${x.k}')" style="display:flex;gap:10px;align-items:center;text-align:left;background:${x.k===AGCUR?'var(--carbon)':'transparent'};border:1px solid ${x.k===AGCUR?'var(--circuit)':'transparent'};border-radius:12px;padding:8px;color:inherit;cursor:pointer">${av(x,36)}<span style="min-width:0"><b style="display:block">${x.n}</b><span class="muted" style="font-size:12px">${esc(x.r)}</span></span></button>`).join('')}</div>
+ <div style="flex:3 1 320px;min-width:0;padding:12px"><div class="row" style="justify-content:flex-start;gap:10px">${av(a,32)}<div><b>${a.n}</b> <span class="muted">${esc(a.r)}</span></div></div>
+ <div id="agm" style="display:grid;gap:8px;height:340px;overflow-y:auto;padding:4px 2px;margin:10px 0;align-content:start"></div>
+ <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${a.chips.map(c=>`<button type="button" class="tag" style="cursor:pointer" onclick="agSend(this.textContent)">${c}</button>`).join('')}</div>
+ <form onsubmit="agEnviar(event)" class="row" style="gap:8px"><div class="input" style="flex:1"><input id="agin" autocomplete="off" aria-label="Mensagem" placeholder="Pergunte ao ${a.n} sobre o seu negócio"></div><button class="btn accent" type="submit">Enviar</button></form></div></div></section>`+h.slice(i)}}
 {const _a=A.agentes;A.agentes=function(){agRender();return _a&&_a.apply(this,arguments)}}
 
 Object.assign(V,{
